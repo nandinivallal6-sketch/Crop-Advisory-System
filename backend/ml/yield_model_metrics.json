@@ -1,0 +1,38 @@
+{
+  "best_model": "XGBRegressor",
+  "numeric_features": [
+    "average_rain_fall_mm_per_year",
+    "pesticides_tonnes",
+    "avg_temp",
+    "Year"
+  ],
+  "categorical_features": [
+    "Area",
+    "Item"
+  ],
+  "target": "hg/ha_yield",
+  "target_unit": "hectograms per hectare (hg/ha); converted to quintals/acre for display",
+  "dataset_rows": 28242,
+  "dataset_source": "Crop Yield Prediction Dataset (FAO-derived, public mirror) - Area,Item,Year,rainfall,pesticides,avg_temp -> hg/ha_yield",
+  "uncertainty_method": "N/A (only computed for RandomForestRegressor at inference time)",
+  "comparison": {
+    "LinearRegression": {
+      "mae_hg_ha": 31791.64,
+      "rmse_hg_ha": 50757.6,
+      "r2": 0.6448,
+      "train_seconds": 0.044
+    },
+    "RandomForestRegressor": {
+      "mae_hg_ha": 4987.41,
+      "rmse_hg_ha": 11029.79,
+      "r2": 0.9832,
+      "train_seconds": 33.415
+    },
+    "XGBRegressor": {
+      "mae_hg_ha": 5875.07,
+      "rmse_hg_ha": 10821.65,
+      "r2": 0.9839,
+      "train_seconds": 1.216
+    }
+  }
+}

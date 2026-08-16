@@ -1,0 +1,24 @@
+flask==3.0.0
+Werkzeug==3.0.1
+requests==2.31.0
+python-dotenv==1.0.1
+scikit-learn==1.5.2
+xgboost==2.1.1
+pandas==2.2.3
+numpy==1.26.4
+joblib==1.4.2
+
+# Image validation (Stage 1 heuristics + face detection + Stage 2 CLIP zero-shot)
+Pillow==10.4.0
+# opencv-python-headless powers Stage 1's face/portrait rejector (Haar
+# cascade). It is fully OFFLINE - the cascade ships inside the package,
+# no model download or internet access needed at runtime. Install this
+# even if you skip torch/transformers below; it's small (~40MB) and is
+# what catches photos of people (see IMAGE_VALIDATION_REPORT.md).
+opencv-python-headless==4.10.0.84
+# Stage 2 (CLIP) is optional at runtime - the validator falls back to
+# Stage-1-only heuristic mode if these aren't installed or fail to load.
+# They are NOT tiny (torch is a large download); install them when you
+# want the full semantic classifier active.
+torch==2.4.1
+transformers==4.44.2

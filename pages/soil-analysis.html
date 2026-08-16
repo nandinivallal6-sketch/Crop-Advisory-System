@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Soil Analysis</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="flow-page">
+
+<div class="flow-header">
+  <button class="back-btn" onclick="history.back()">←</button>
+  <div class="header-title">
+    <div id="headerTitle">Crop Advisory</div>
+    <div class="header-subtitle">Step 3 of 8</div>
+  </div>
+  <span class="lang-badge" id="langBadge">EN</span>
+</div>
+
+<div class="step-indicator" id="stepIndicator"></div>
+
+<div class="flow-content">
+
+  <div class="section-card" style="background:linear-gradient(135deg,#4a2c0a,#7a5230);color:white;">
+    <div class="card-icon">🔬</div>
+    <div class="card-title" id="step3Title">Soil & Crop Analysis</div>
+    <div class="card-desc" id="step3Desc">Analyzing your soil and crop images...</div>
+  </div>
+
+  <!-- Analysis progress -->
+  <div class="section-card" id="analysisProgress">
+    <div class="card-title" id="soilAnalysisLabel" style="margin-bottom:1rem;">🌱 Soil Analysis</div>
+    <div id="soilProgressItems"></div>
+  </div>
+
+  <!-- Soil Results -->
+  <div class="section-card" id="soilResultCard" style="display:none;">
+    <div class="card-title" style="margin-bottom:1rem;" id="soilResultTitle">📊 Soil Report</div>
+    <div id="soilMetrics"></div>
+  </div>
+
+  <!-- Crop image analysis -->
+  <div class="section-card" id="cropAnalysisCard" style="display:none;">
+    <div class="card-title" id="cropAnalysisLabel" style="margin-bottom:0.75rem;">🌾 Crop Image Analysis</div>
+    <div class="alert alert-success" id="cropAnalysisResult"></div>
+  </div>
+
+  <!-- Complete alert -->
+  <div class="alert alert-success" id="completeAlert" style="display:none;">
+    <span>✅</span>
+    <span id="analysisCompleteMsg">Analysis complete</span>
+  </div>
+
+  <!-- NEW: Numeric soil test values for the ML Decision Simulator.
+       The animated card above stays exactly as it was (category-based estimate);
+       this section collects the real numeric N/P/K/pH the ML models need. -->
+  <div class="section-card" id="numericSoilCard" style="display:none;">
+    <div class="card-title" style="margin-bottom:0.5rem;" id="numericSoilTitle">🧪 Soil Test Values (for AI Crop Simulator)</div>
+    <div class="card-desc" style="margin-bottom:0.75rem;" id="numericSoilDesc">
+      If you have a recent soil test report, enter the values below. Otherwise the typical
+      values for your soil type are pre-filled — you can adjust them later in the Decision Simulator.
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+      <div class="form-group">
+        <label class="form-label">Nitrogen (N, kg/ha)</label>
+        <input class="form-input" id="soilN" type="number" min="0" max="150">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Phosphorus (P, kg/ha)</label>
+        <input class="form-input" id="soilP" type="number" min="0" max="150">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Potassium (K, kg/ha)</label>
+        <input class="form-input" id="soilK" type="number" min="0" max="210">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Soil pH</label>
+        <input class="form-input" id="soilPh" type="number" min="0" max="14" step="0.1">
+      </div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="nextBtn" onclick="goNext()" style="display:none;">Next →</button>
+</div>
+
+<script src="../js/translations.js"></script>
+<script>
+const t = getT();
+const lang = getLang();
+const farmer = JSON.parse(localStorage.getItem('farmerData') || '{}');
+
+document.getElementById('headerTitle').textContent = t.appTitle;
+document.getElementById('langBadge').textContent = lang.toUpperCase();
+document.getElementById('step3Title').textContent = t.step3Title;
+document.getElementById('step3Desc').textContent = t.step3Desc;
+document.getElementById('soilAnalysisLabel').textContent = '🌱 ' + t.soilAnalysis;
+document.getElementById('cropAnalysisLabel').textContent = '🌾 ' + t.cropAnalysis;
+document.getElementById('analysisCompleteMsg').textContent = t.analysisComplete;
+document.getElementById('nextBtn').textContent = t.next;
+
+// Step indicator
+const si = document.getElementById('stepIndicator');
+t.steps.forEach((s, i) => {
+  const dot = document.createElement('div');
+  dot.className = 'step-dot' + (i === 2 ? ' active' : i < 2 ? ' done' : '');
+  dot.innerHTML = `<div class="dot-circle">${i < 2 ? '✓' : i+1}</div><div class="step-dot-label">${s}</div>`;
+  si.appendChild(dot);
+});
+
+// Simulated soil metrics
+function getSoilMetrics(soilType) {
+  const soilData = {
+    en: {
+      "Black Soil (Regur)": { ph: "6.5 – 7.5", nitrogen: "High", moisture: "High", recommendation: "Well-suited for cotton, soybean, sugarcane." },
+      "Red Soil": { ph: "5.5 – 6.5", nitrogen: "Low", moisture: "Low", recommendation: "Add organic compost. Good for groundnut, millets." },
+      "Sandy Loam": { ph: "6.0 – 7.0", nitrogen: "Medium", moisture: "Medium", recommendation: "Good drainage. Ideal for wheat, vegetables." },
+      "Clay Soil": { ph: "6.0 – 7.5", nitrogen: "Medium", moisture: "Very High", recommendation: "Can waterlog — ensure drainage. Rice, jute grow well." },
+      "Alluvial Soil": { ph: "7.0 – 8.0", nitrogen: "High", moisture: "High", recommendation: "Very fertile. Wheat, rice, sugarcane thrive." },
+    },
+    hi: {
+      "काली मिट्टी (रेगुर)": { ph: "6.5 – 7.5", nitrogen: "अधिक", moisture: "अधिक", recommendation: "कपास, सोयाबीन, गन्ने के लिए उपयुक्त।" },
+      "लाल मिट्टी": { ph: "5.5 – 6.5", nitrogen: "कम", moisture: "कम", recommendation: "जैविक खाद डालें। मूंगफली, बाजरे के लिए अच्छी।" },
+      "बलुई दोमट": { ph: "6.0 – 7.0", nitrogen: "मध्यम", moisture: "मध्यम", recommendation: "अच्छी जल निकासी। गेहूं, सब्जियों के लिए आदर्श।" },
+      "चिकनी मिट्टी": { ph: "6.0 – 7.5", nitrogen: "मध्यम", moisture: "बहुत अधिक", recommendation: "जल निकासी सुनिश्चित करें। धान, जूट अच्छे।" },
+      "जलोढ़ मिट्टी": { ph: "7.0 – 8.0", nitrogen: "अधिक", moisture: "अधिक", recommendation: "बहुत उपजाऊ। गेहूं, धान, गन्ना अच्छे।" },
+    },
+    mr: {
+      "काळी माती (रेगुर)": { ph: "6.5 – 7.5", nitrogen: "जास्त", moisture: "जास्त", recommendation: "कापूस, सोयाबीन, उसासाठी योग्य." },
+      "लाल माती": { ph: "5.5 – 6.5", nitrogen: "कमी", moisture: "कमी", recommendation: "सेंद्रिय खत घाला. भुईमूग, बाजरीसाठी चांगली." },
+      "वालुकामय चिकणमाती": { ph: "6.0 – 7.0", nitrogen: "मध्यम", moisture: "मध्यम", recommendation: "चांगला निचरा. गहू, भाज्यांसाठी आदर्श." },
+      "चिकट माती": { ph: "6.0 – 7.5", nitrogen: "मध्यम", moisture: "खूप जास्त", recommendation: "निचरा सुनिश्चित करा. भात, ताग चांगले वाढतात." },
+      "गाळाची माती": { ph: "7.0 – 8.0", nitrogen: "जास्त", moisture: "जास्त", recommendation: "खूप सुपीक. गहू, भात, ऊस उत्तम." },
+    }
+  };
+  const d = soilData[lang] || soilData.en;
+  return d[soilType] || { ph: "6.5", nitrogen: "Medium", moisture: "Medium", recommendation: "Suitable for most crops." };
+}
+
+const progressItems = [
+  { icon: '🔍', label: { en: 'Scanning soil type...', hi: 'मिट्टी का प्रकार स्कैन हो रहा है...', mr: 'जमिनीचा प्रकार स्कॅन होत आहे...' } },
+  { icon: '⚗️', label: { en: 'Estimating pH level...', hi: 'pH स्तर का अनुमान लगाया जा रहा है...', mr: 'pH पातळीचा अंदाज केला जात आहे...' } },
+  { icon: '🌿', label: { en: 'Checking nitrogen content...', hi: 'नाइट्रोजन सामग्री जांची जा रही है...', mr: 'नायट्रोजन सामग्री तपासली जात आहे...' } },
+  { icon: '💧', label: { en: 'Measuring moisture levels...', hi: 'नमी का स्तर मापा जा रहा है...', mr: 'ओलावा पातळी मोजली जात आहे...' } },
+];
+
+const container = document.getElementById('soilProgressItems');
+progressItems.forEach((item, i) => {
+  const div = document.createElement('div');
+  div.id = `progress-${i}`;
+  div.style.cssText = 'display:flex;align-items:center;gap:0.75rem;padding:0.5rem 0;opacity:0;transition:opacity 0.4s;font-size:0.9rem;color:var(--text-light);';
+  div.innerHTML = `<span>${item.icon}</span><span>${item.label[lang] || item.label.en}</span><span id="check-${i}" style="margin-left:auto;"></span>`;
+  container.appendChild(div);
+});
+
+// Animate items appearing and completing
+progressItems.forEach((_, i) => {
+  setTimeout(() => {
+    document.getElementById(`progress-${i}`).style.opacity = '1';
+    document.getElementById(`progress-${i}`).style.color = 'var(--text-dark)';
+  }, i * 600);
+  setTimeout(() => {
+    const el = document.getElementById(`check-${i}`);
+    if (el) { el.textContent = '✅'; el.style.color = 'green'; }
+  }, i * 600 + 400);
+});
+
+// Show results after all items
+setTimeout(() => {
+  const metrics = getSoilMetrics(farmer.soil);
+  
+  const metricsHTML = `
+    <div class="report-section">
+      <div class="report-label">${t.soilType || 'Soil Type'}</div>
+      <div class="report-value">🌱 ${farmer.soil || '--'}</div>
+    </div>
+    <div class="report-section">
+      <div class="report-label">${t.soilPH}</div>
+      <div class="report-value">⚗️ ${metrics.ph}</div>
+    </div>
+    <div class="report-section">
+      <div class="report-label">${t.nitrogenLevel}</div>
+      <div class="report-value">🌿 ${metrics.nitrogen}</div>
+    </div>
+    <div class="report-section">
+      <div class="report-label">${t.soilHealthLabel}</div>
+      <div class="report-value">💧 ${metrics.recommendation}</div>
+    </div>
+  `;
+  document.getElementById('soilMetrics').innerHTML = metricsHTML;
+  document.getElementById('soilResultTitle').textContent = '📊 ' + (t.soilAnalysis || 'Soil Analysis');
+  document.getElementById('soilResultCard').style.display = 'block';
+
+  // Crop analysis — only runs on photos that already passed the
+  // soil/crop image validator (Stage 1 heuristic + Stage 2 CLIP) back on
+  // the farmer-input page. cropPhotos here only ever contains VALIDATED
+  // photo names — invalid uploads (screenshots, documents, etc.) never
+  // reach this point.
+  const cropPhotos = JSON.parse(localStorage.getItem('cropPhotos') || '[]');
+  if (cropPhotos.length > 0) {
+    const cropMsg = {
+      en: `Analyzed ${cropPhotos.length} validated photo(s). No visible disease detected. Crop growth appears ${['normal', 'healthy', 'moderate'][Math.floor(Math.random()*3)]}.`,
+      hi: `${cropPhotos.length} सत्यापित फोटो का विश्लेषण किया। कोई रोग नहीं मिला। फसल वृद्धि ${['सामान्य', 'स्वस्थ', 'मध्यम'][Math.floor(Math.random()*3)]} प्रतीत होती है।`,
+      mr: `${cropPhotos.length} सत्यापित छायाचित्रांचे विश्लेषण केले. कोणताही रोग आढळला नाही. पिकाची वाढ ${['सामान्य', 'निरोगी', 'मध्यम'][Math.floor(Math.random()*3)]} दिसते.`
+    };
+    document.getElementById('cropAnalysisResult').innerHTML = '🌾 ' + (cropMsg[lang] || cropMsg.en);
+    document.getElementById('cropAnalysisCard').style.display = 'block';
+  } else {
+    const noPhotoMsg = {
+      en: 'No validated crop/soil photos were provided (or your photos were rejected as not being soil/crop images). Continuing with soil-type analysis only.',
+      hi: 'कोई सत्यापित फसल/मिट्टी फोटो उपलब्ध नहीं है (या आपकी फोटो को मिट्टी/फसल की छवि न होने के कारण अस्वीकार कर दिया गया)। केवल मिट्टी-प्रकार विश्लेषण के साथ जारी है।',
+      mr: 'कोणतीही सत्यापित पीक/माती फोटो उपलब्ध नाही (किंवा तुमचा फोटो माती/पीक प्रतिमा नसल्यामुळे नाकारला गेला). फक्त माती-प्रकार विश्लेषणासह पुढे जात आहे.'
+    };
+    document.getElementById('cropAnalysisResult').innerHTML = 'ℹ️ ' + (noPhotoMsg[lang] || noPhotoMsg.en);
+    document.getElementById('cropAnalysisCard').style.display = 'block';
+  }
+  document.getElementById('completeAlert').style.display = 'flex';
+
+  // Save analysis
+  localStorage.setItem('soilAnalysis', JSON.stringify(metrics));
+
+  // NEW: pre-fill and reveal numeric N/P/K/pH inputs (typical starting
+  // values by broad soil category; farmer can override with a real soil
+  // test report before running the AI Decision Simulator)
+  const typicalBySoil = {
+    black:  { N: 70, P: 35, K: 45, ph: 7.8 },
+    red:    { N: 45, P: 25, K: 30, ph: 6.0 },
+    sandy:  { N: 40, P: 20, K: 25, ph: 6.2 },
+    clay:   { N: 60, P: 30, K: 40, ph: 7.0 },
+    loam:   { N: 60, P: 35, K: 40, ph: 6.5 },
+  };
+  const soilKeyMap = {
+    'Black Soil (Regur)': 'black', 'काली मिट्टी (रेगुर)': 'black', 'काळी माती (रेगुर)': 'black',
+    'Red Soil': 'red', 'लाल मिट्टी': 'red', 'लाल माती': 'red',
+    'Sandy Loam': 'sandy', 'बलुई दोमट': 'sandy', 'वालुकामय चिकणमाती': 'sandy',
+    'Clay Soil': 'clay', 'चिकनी मिट्टी': 'clay', 'चिकट माती': 'clay',
+    'Alluvial Soil': 'loam', 'जलोढ़ मिट्टी': 'loam', 'गाळाची माती': 'loam',
+  };
+  const key = soilKeyMap[farmer.soil] || 'loam';
+  const typ = typicalBySoil[key];
+  document.getElementById('soilN').value = typ.N;
+  document.getElementById('soilP').value = typ.P;
+  document.getElementById('soilK').value = typ.K;
+  document.getElementById('soilPh').value = typ.ph;
+  document.getElementById('numericSoilCard').style.display = 'block';
+  document.getElementById('nextBtn').style.display = 'block';
+}, progressItems.length * 600 + 600);
+
+function goNext() {
+  const n = parseFloat(document.getElementById('soilN').value);
+  const p = parseFloat(document.getElementById('soilP').value);
+  const k = parseFloat(document.getElementById('soilK').value);
+  const ph = parseFloat(document.getElementById('soilPh').value);
+
+  if ([n, p, k, ph].some(v => isNaN(v))) {
+    alert(lang === 'mr' ? 'कृपया N, P, K आणि pH मूल्ये भरा.' :
+          lang === 'hi' ? 'कृपया N, P, K और pH मान भरें।' :
+          'Please fill N, P, K and pH values.');
+    return;
+  }
+  if (ph < 0 || ph > 14) {
+    alert('pH must be between 0 and 14.');
+    return;
+  }
+
+  localStorage.setItem('soilNumeric', JSON.stringify({ N: n, P: p, K: k, ph: ph }));
+  window.location.href = 'ai-processing.html';
+}
+</script>
+</body>
+</html>

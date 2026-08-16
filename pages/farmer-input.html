@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Farmer Input</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Playfair+Display:wght@700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="flow-page">
+
+<div class="flow-header">
+  <button class="back-btn" onclick="window.location.href='../index.html'">←</button>
+  <div class="header-title">
+    <div id="headerTitle">Crop Advisory System</div>
+    <div class="header-subtitle" id="headerSub">Step 1 of 8</div>
+  </div>
+  <span class="lang-badge" onclick="changeLang()" id="langBadge">EN</span>
+</div>
+
+<!-- Step Indicator -->
+<div class="step-indicator" id="stepIndicator"></div>
+
+<div class="flow-content">
+
+  <!-- Section Header Card -->
+  <div class="section-card orange-card">
+    <div class="card-icon">👨‍🌾</div>
+    <div class="card-title" id="step1Title">Farmer Inputs Data</div>
+    <div class="card-desc" id="step1Desc">Enter your farm details to get personalized advice</div>
+  </div>
+
+  <!-- Form Card -->
+  <div class="section-card">
+    <div class="form-group">
+      <label class="form-label" id="lFarmerName">Farmer Name</label>
+      <input class="form-input" id="farmerName" type="text" placeholder="Enter your name" />
+    </div>
+    <div class="form-group">
+      <label class="form-label" id="lLocation">Location / Village</label>
+      <input class="form-input" id="location" type="text" placeholder="Enter your village or district" />
+    </div>
+    <div class="form-group">
+      <label class="form-label" id="lSoilType">Soil Type</label>
+      <select class="form-select" id="soilType">
+        <option value="">-- Select --</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" id="lLandSize">Land Size (acres)</label>
+      <input class="form-input" id="landSize" type="number" step="0.5" placeholder="e.g. 2.5" />
+    </div>
+    <div class="form-group">
+      <label class="form-label" id="lCurrentCrop">Current / Planned Crop</label>
+      <select class="form-select" id="currentCrop">
+        <option value="">-- Select --</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Photo Upload -->
+  <div class="section-card">
+    <div class="card-title" id="lUpload" style="margin-bottom:0.75rem">📷 Upload Crop / Soil Photos</div>
+    <div class="upload-area" onclick="document.getElementById('photoInput').click()">
+      <input type="file" id="photoInput" accept="image/*" multiple onchange="handlePhotoUpload(event)">
+      <div class="upload-icon">📸</div>
+      <div class="upload-text" id="uploadHint">Tap to upload photos of your crops or soil</div>
+    </div>
+    <div class="upload-preview" id="previewArea"></div>
+  </div>
+
+  <button class="btn btn-primary" id="nextBtn" onclick="goNext()">Next →</button>
+</div>
+
+<script src="../js/translations.js"></script>
+<script>
+const FLASK_API = 'http://localhost:5000';
+window.FLASK_API = FLASK_API;
+const t = getT();
+const lang = getLang();
+
+// Apply translations
+document.getElementById('headerTitle').textContent = t.appTitle;
+document.getElementById('langBadge').textContent = lang.toUpperCase();
+document.getElementById('step1Title').textContent = t.step1Title;
+document.getElementById('step1Desc').textContent = t.step1Desc;
+document.getElementById('lFarmerName').textContent = t.farmerName;
+document.getElementById('lLocation').textContent = t.location;
+document.getElementById('lSoilType').textContent = t.soilType;
+document.getElementById('lLandSize').textContent = t.landSize;
+document.getElementById('lCurrentCrop').textContent = t.currentCrop;
+document.getElementById('lUpload').textContent = '📷 ' + t.uploadCrop;
+document.getElementById('uploadHint').textContent = t.uploadHint;
+document.getElementById('nextBtn').textContent = t.nextBtn;
+document.getElementById('farmerName').placeholder = t.farmerNamePlaceholder;
+document.getElementById('location').placeholder = t.locationPlaceholder;
+document.getElementById('landSize').placeholder = t.landSizePlaceholder;
+document.getElementById('currentCrop').options[0].text = '--';
+
+// Populate soil types
+const soilSelect = document.getElementById('soilType');
+t.soilTypes.forEach(s => {
+  const opt = document.createElement('option');
+  opt.value = s; opt.textContent = s;
+  soilSelect.appendChild(opt);
+});
+
+// Populate crops
+const cropSelect = document.getElementById('currentCrop');
+t.crops.forEach(c => {
+  const opt = document.createElement('option');
+  opt.value = c; opt.textContent = c;
+  cropSelect.appendChild(opt);
+});
+
+// Build step indicator
+const stepIndicator = document.getElementById('stepIndicator');
+t.steps.forEach((s, i) => {
+  const dot = document.createElement('div');
+  dot.className = 'step-dot' + (i === 0 ? ' active' : '');
+  dot.innerHTML = `<div class="dot-circle">${i+1}</div><div class="step-dot-label">${s}</div>`;
+  stepIndicator.appendChild(dot);
+});
+
+function handlePhotoUpload(e) {
+  const files = Array.from(e.target.files);
+  const preview = document.getElementById('previewArea');
+  window.photoStates = window.photoStates || [];   // [{id, name, status: 'checking'|'valid'|'invalid', wrapper}]
+  window.validatedPhotos = window.validatedPhotos || [];
+
+  const rejectMsg = { en: '❌ Invalid image — please upload a clear photo of soil or an agricultural field.',
+                       hi: '❌ अमान्य फोटो — कृपया मिट्टी या खेत की स्पष्ट फोटो अपलोड करें।',
+                       mr: '❌ अवैध फोटो — कृपया माती किंवा शेताचा स्पष्ट फोटो अपलोड करा.' };
+  const checkingMsg = { en: '🔍 Checking image...', hi: '🔍 फोटो जाँची जा रही है...', mr: '🔍 फोटो तपासली जात आहे...' };
+  const acceptMsg = { en: '✅ Accepted', hi: '✅ स्वीकृत', mr: '✅ स्वीकारले' };
+  const removeMsg = { en: '✕ Remove', hi: '✕ हटाएं', mr: '✕ काढा' };
+
+  files.forEach(f => {
+    const reader = new FileReader();
+    const wrapper = document.createElement('div');
+    wrapper.className = 'preview-item';
+    wrapper.style.cssText = 'position:relative;display:inline-block;margin:4px;';
+
+    const stateEntry = { id: f.name + '_' + Date.now() + '_' + Math.random(), name: f.name, status: 'checking', wrapper };
+    window.photoStates.push(stateEntry);
+
+    reader.onload = ev => {
+      const img = document.createElement('img');
+      img.className = 'preview-img';
+      img.src = ev.target.result;
+      wrapper.appendChild(img);
+      const status = document.createElement('div');
+      status.style.cssText = 'font-size:0.68rem;text-align:center;padding:2px 4px;border-radius:6px;margin-top:2px;';
+      status.textContent = checkingMsg[lang] || checkingMsg.en;
+      status.style.background = '#f0e6d2';
+      wrapper.appendChild(status);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.textContent = removeMsg[lang] || removeMsg.en;
+      removeBtn.style.cssText = 'display:block;width:100%;margin-top:2px;font-size:0.65rem;padding:2px 4px;border:none;border-radius:6px;background:#eee;cursor:pointer;';
+      removeBtn.onclick = () => {
+        window.photoStates = window.photoStates.filter(s => s.id !== stateEntry.id);
+        window.validatedPhotos = window.validatedPhotos.filter(p => p.stateId !== stateEntry.id);
+        wrapper.remove();
+        localStorage.setItem('cropPhotos', JSON.stringify(window.validatedPhotos.map(p => p.name)));
+      };
+      wrapper.appendChild(removeBtn);
+      preview.appendChild(wrapper);
+
+      // Stage 1 + Stage 2 image validation happens BEFORE this photo is
+      // ever treated as a real soil/crop image anywhere downstream, AND
+      // before the farmer is allowed to move to the next step (see
+      // goNext() below — it now hard-blocks on any pending/invalid photo).
+      const fd = new FormData();
+      fd.append('image', f);
+      fetch(`${window.FLASK_API || 'http://localhost:5000'}/api/validate-image`, { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(res => {
+          if (res.success && res.valid) {
+            status.textContent = (acceptMsg[lang] || acceptMsg.en) + ` (${Math.round(res.soil_crop_probability*100)}%)`;
+            status.style.background = '#e8f5e1';
+            status.style.color = '#2d6a2d';
+            stateEntry.status = 'valid';
+            window.validatedPhotos.push({ stateId: stateEntry.id, name: f.name, dataUrl: ev.target.result, probability: res.soil_crop_probability });
+          } else {
+            status.textContent = rejectMsg[lang] || rejectMsg.en;
+            status.style.background = '#fdecea';
+            status.style.color = '#c0392b';
+            img.style.opacity = '0.4';
+            img.style.filter = 'grayscale(1)';
+            stateEntry.status = 'invalid';
+          }
+          localStorage.setItem('cropPhotos', JSON.stringify(window.validatedPhotos.map(p => p.name)));
+        })
+        .catch(err => {
+          // Backend unreachable - fail safe by NOT accepting the photo
+          // rather than silently trusting an unvalidated image. This
+          // counts as "invalid" for the purposes of blocking goNext().
+          status.textContent = (lang === 'mr' ? '⚠️ पडताळणी अयशस्वी (सर्व्हर अनुपलब्ध)' :
+                                 lang === 'hi' ? '⚠️ सत्यापन विफल (सर्वर अनुपलब्ध)' :
+                                 '⚠️ Could not verify image (server unreachable)');
+          status.style.background = '#fef9e7';
+          status.style.color = '#a67c00';
+          stateEntry.status = 'invalid';
+        });
+    };
+    reader.readAsDataURL(f);
+  });
+
+  // Allow re-selecting the same filename again after removal
+  e.target.value = '';
+}
+
+function goNext() {
+  const name = document.getElementById('farmerName').value.trim();
+  const loc = document.getElementById('location').value.trim();
+  const soil = document.getElementById('soilType').value;
+  const land = document.getElementById('landSize').value;
+  const crop = document.getElementById('currentCrop').value;
+
+  if (!name || !loc || !soil || !land || !crop) {
+    alert(lang === 'mr' ? 'कृपया सर्व माहिती भरा.' : 
+          lang === 'hi' ? 'कृपया सभी जानकारी भरें।' : 
+          'Please fill all fields.');
+    return;
+  }
+
+  // HARD BLOCK: photo upload is optional, but if the farmer uploaded any
+  // photo, every one of them must be a validated soil/crop image before
+  // continuing. A pending (still checking) or rejected (invalid / unable
+  // to verify) photo blocks navigation - it must be removed or replaced.
+  const states = window.photoStates || [];
+  const pending = states.filter(s => s.status === 'checking');
+  const invalid = states.filter(s => s.status === 'invalid');
+
+  if (pending.length > 0) {
+    alert(lang === 'mr' ? 'कृपया फोटो पडताळणी पूर्ण होण्याची प्रतीक्षा करा.' :
+          lang === 'hi' ? 'कृपया फोटो सत्यापन पूर्ण होने की प्रतीक्षा करें।' :
+          'Please wait for photo validation to finish before continuing.');
+    return;
+  }
+  if (invalid.length > 0) {
+    alert(lang === 'mr' ? 'एक किंवा अधिक फोटो अवैध आहेत. कृपया त्या काढा किंवा माती/पिकाचा योग्य फोटो अपलोड करा.' :
+          lang === 'hi' ? 'एक या अधिक फोटो अमान्य हैं। कृपया उन्हें हटाएं या मिट्टी/फसल की सही फोटो अपलोड करें।' :
+          'One or more uploaded photos were rejected (not a soil/crop image). Please remove them or upload a valid soil/crop photo before continuing.');
+    return;
+  }
+
+  // Save to localStorage
+  localStorage.setItem('farmerData', JSON.stringify({ name, loc, soil, land, crop }));
+  window.location.href = 'weather.html';
+}
+
+function changeLang() {
+  const langs = ['en', 'hi', 'mr'];
+  const curr = getLang();
+  const next = langs[(langs.indexOf(curr) + 1) % 3];
+  localStorage.setItem('cropLang', next);
+  location.reload();
+}
+</script>
+</body>
+</html>

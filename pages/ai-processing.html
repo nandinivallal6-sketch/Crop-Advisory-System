@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Processing</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="flow-page">
+
+<div class="flow-header">
+  <button class="back-btn" onclick="history.back()">←</button>
+  <div class="header-title">
+    <div id="headerTitle">Crop Advisory</div>
+    <div class="header-subtitle">Step 4 of 8</div>
+  </div>
+  <span class="lang-badge" id="langBadge">EN</span>
+</div>
+
+<div class="step-indicator" id="stepIndicator"></div>
+
+<div class="flow-content">
+
+  <!-- AI Card -->
+  <div class="ai-card" id="aiCard">
+    <div class="ai-brain">🧠</div>
+    <div class="ai-label" id="aiLabel">AI / Decision Processing</div>
+    <div style="font-size:0.8rem; opacity:0.8; margin-top:0.3rem;" id="aiDesc">Generating personalized recommendations...</div>
+    <div class="loader-dots" style="margin-top:1rem;">
+      <div class="loader-dot"></div>
+      <div class="loader-dot"></div>
+      <div class="loader-dot"></div>
+    </div>
+    <div class="loading-bar" style="margin-top:1rem; background:rgba(255,255,255,0.2);">
+      <div class="loading-bar-inner"></div>
+    </div>
+  </div>
+
+  <!-- Recommendations (appear after loading) -->
+  <div id="recoSection" style="display:none; animation: fadeUp 0.6s ease;">
+    <div class="reco-grid">
+      <div class="reco-card crop-reco">
+        <div class="reco-icon">🌱</div>
+        <div class="reco-title" id="cropRecoTitle">Crop Recommendation</div>
+        <div class="reco-value" id="cropRecoValue">--</div>
+      </div>
+      <div class="reco-card fert-reco">
+        <div class="reco-icon">🪣</div>
+        <div class="reco-title" id="fertTitle">Fertilizer</div>
+        <div class="reco-value" id="fertValue">--</div>
+      </div>
+      <div class="reco-card pest-reco">
+        <div class="reco-icon">🐛</div>
+        <div class="reco-title" id="pestTitle">Pest & Disease</div>
+        <div class="reco-value" id="pestValue">--</div>
+      </div>
+      <div class="reco-card irri-reco">
+        <div class="reco-icon">💧</div>
+        <div class="reco-title" id="irriTitle">Irrigation</div>
+        <div class="reco-value" id="irriValue">--</div>
+      </div>
+    </div>
+
+    <!-- Top crops from KrishiMitra engine -->
+    <div id="topCropsSection" style="display:none; margin-top:1rem;">
+      <div style="font-weight:700; color:var(--green-dark); margin-bottom:0.75rem; font-size:0.95rem;">🌾 All Recommended Crops</div>
+      <div id="topCropsList"></div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="nextBtn" onclick="goNext()" style="display:none">Next →</button>
+
+</div>
+
+<script src="../js/translations.js"></script>
+<script>
+const FLASK_API = 'http://localhost:5000';
+const t = getT();
+const lang = getLang();
+const farmer = JSON.parse(localStorage.getItem('farmerData') || '{}');
+const weather = JSON.parse(localStorage.getItem('weatherData') || '{}');
+
+document.getElementById('headerTitle').textContent = t.appTitle;
+document.getElementById('langBadge').textContent = lang.toUpperCase();
+document.getElementById('aiLabel').textContent = t.step4Title;
+document.getElementById('aiDesc').textContent = t.step4Desc;
+document.getElementById('cropRecoTitle').textContent = t.cropRecoTitle;
+document.getElementById('fertTitle').textContent = t.fertiliserTitle;
+document.getElementById('pestTitle').textContent = t.pestTitle;
+document.getElementById('irriTitle').textContent = t.irrigationTitle;
+document.getElementById('nextBtn').textContent = t.next;
+
+// Step indicator
+const si = document.getElementById('stepIndicator');
+t.steps.forEach((s, i) => {
+  const dot = document.createElement('div');
+  dot.className = 'step-dot' + (i === 3 ? ' active' : i < 3 ? ' done' : '');
+  dot.innerHTML = `<div class="dot-circle">${i < 3 ? '✓' : i+1}</div><div class="step-dot-label">${s}</div>`;
+  si.appendChild(dot);
+});
+
+function mapSoilType(soilType) {
+  const map = {
+    'Black Soil (Regur)': 'black', 'काली मिट्टी (रेगुर)': 'black', 'काळी माती (रेगुर)': 'black',
+    'Red Soil': 'red', 'लाल मिट्टी': 'red', 'लाल माती': 'red',
+    'Sandy Loam': 'sandy loam', 'बलुई दोमट': 'sandy loam', 'वालुकामय चिकणमाती': 'sandy loam',
+    'Clay Soil': 'clay', 'चिकनी मिट्टी': 'clay', 'चिकट माती': 'clay',
+    'Alluvial Soil': 'loam', 'जलोढ़ मिट्टी': 'loam', 'गाळाची माती': 'loam',
+  };
+  return map[soilType] || 'loam';
+}
+
+setTimeout(async () => {
+  let reco;
+
+  // Try to use cached Flask data from weather page
+  const cached = localStorage.getItem('flaskAdvisory');
+  let apiData = cached ? JSON.parse(cached) : null;
+
+  // If no cache or cache is stale, re-fetch
+  if (!apiData) {
+    try {
+      const soilKey = mapSoilType(farmer.soil || '');
+      const res = await fetch(`${FLASK_API}/api/analyze`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ soil: soilKey, city: farmer.loc || 'Pune', crop: farmer.crop || '', lang })
+      });
+      apiData = await res.json();
+      if (apiData.success) localStorage.setItem('flaskAdvisory', JSON.stringify(apiData));
+    } catch(e) {
+      apiData = null;
+    }
+  }
+
+  if (apiData && apiData.success) {
+    const topCrop = apiData.crops && apiData.crops[0] ? apiData.crops[0].crop : farmer.crop || 'wheat';
+    const f = apiData.fertilizer;
+    const pests = apiData.pests || [];
+    const irr = apiData.irrigation;
+
+    reco = {
+      crop: topCrop.charAt(0).toUpperCase() + topCrop.slice(1),
+      fertilizer: `${f.N} · ${f.P} · ${f.K}`,
+      pest: pests.length > 0 ? `⚠️ ${pests[0].name}: ${pests[0].treatment}` : '✅ No major pest threats detected',
+      irrigation: `${irr.freq} · ${irr.method}`
+    };
+
+    // Show all recommended crops
+    if (apiData.crops && apiData.crops.length > 1) {
+      const list = document.getElementById('topCropsList');
+      list.innerHTML = apiData.crops.map((c, i) => `
+        <div style="display:flex;align-items:center;gap:0.75rem;background:white;border-radius:10px;padding:0.75rem;margin-bottom:0.5rem;border:1px solid #e8d5b0;${i===0?'border-color:var(--gold);':''}" >
+          <span style="font-size:1.5rem;">${c.emoji}</span>
+          <div style="flex:1;">
+            <div style="font-weight:700;text-transform:capitalize;">${c.crop}</div>
+            <div style="font-size:0.75rem;color:var(--text-light);">${c.days} days · ${c.water} water · Score: ${c.score}/8</div>
+          </div>
+          ${i===0?'<span style="background:var(--gold);color:white;border-radius:12px;padding:0.15rem 0.6rem;font-size:0.7rem;font-weight:700;">⭐ Best</span>':''}
+        </div>
+      `).join('');
+      document.getElementById('topCropsSection').style.display = 'block';
+    }
+  } else {
+    // Fallback simulated
+    reco = {
+      crop: getCropReco(farmer.soil || '').crop,
+      fertilizer: 'NPK 10-26-26 @ 50 kg/acre. Apply Urea 30 days after sowing.',
+      pest: weather.humidity > 65 ? 'High risk of fungal blight. Apply Mancozeb spray.' : 'Low pest risk. Monitor weekly.',
+      irrigation: weather.rain < 20 ? 'Every 5–7 days. Drip irrigation recommended.' : 'Natural rainfall sufficient.'
+    };
+  }
+
+  document.getElementById('aiCard').style.opacity = '0.6';
+  document.getElementById('recoSection').style.display = 'block';
+  document.getElementById('nextBtn').style.display = 'block';
+
+  document.getElementById('cropRecoValue').textContent = reco.crop;
+  document.getElementById('fertValue').textContent = reco.fertilizer;
+  document.getElementById('pestValue').textContent = reco.pest;
+  document.getElementById('irriValue').textContent = reco.irrigation;
+
+  localStorage.setItem('aiRecommendations', JSON.stringify(reco));
+}, 3000);
+
+function goNext() {
+  window.location.href = 'decision-simulator.html';
+}
+</script>
+</body>
+</html>

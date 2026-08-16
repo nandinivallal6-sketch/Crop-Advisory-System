@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weather Data</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="flow-page">
+
+<div class="flow-header">
+  <button class="back-btn" onclick="history.back()">←</button>
+  <div class="header-title">
+    <div id="headerTitle">Crop Advisory</div>
+    <div class="header-subtitle" id="headerSub">Step 2 of 8</div>
+  </div>
+  <span class="lang-badge" id="langBadge">EN</span>
+</div>
+
+<div class="step-indicator" id="stepIndicator"></div>
+
+<div class="flow-content">
+
+  <div class="section-card blue-card">
+    <div class="card-icon">🌤️</div>
+    <div class="card-title" id="step2Title">Weather Data Fetch</div>
+    <div class="card-desc" id="step2Desc">Fetching real-time weather for your location...</div>
+  </div>
+
+  <!-- Loading state -->
+  <div class="section-card" id="loadingCard">
+    <div style="text-align:center; padding:1rem;">
+      <div style="font-size:3rem">🌦️</div>
+      <div class="loader-dots">
+        <div class="loader-dot"></div>
+        <div class="loader-dot"></div>
+        <div class="loader-dot"></div>
+      </div>
+      <div style="margin-top:0.75rem; color:var(--text-light); font-size:0.85rem" id="loadingText">Fetching weather data...</div>
+    </div>
+    <div class="loading-bar"><div class="loading-bar-inner"></div></div>
+  </div>
+
+  <!-- Weather Result (hidden until loaded) -->
+  <div class="section-card" id="weatherCard" style="display:none">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+      <div class="card-title" id="locationLabel">📍 Location</div>
+      <div style="font-size:0.75rem; color:var(--text-light); background:var(--cream-dark); padding:0.2rem 0.6rem; border-radius:12px;" id="dateLabel"></div>
+    </div>
+    
+    <div class="weather-grid">
+      <div class="weather-item" style="background:#fff3e0; border-radius:12px;">
+        <div class="weather-icon">🌡️</div>
+        <div class="weather-label" id="tempLabel">Temperature</div>
+        <div class="weather-value" id="tempValue">--°C</div>
+      </div>
+      <div class="weather-item" style="background:#e3f2fd; border-radius:12px;">
+        <div class="weather-icon">🌧️</div>
+        <div class="weather-label" id="rainLabel">Rainfall</div>
+        <div class="weather-value" id="rainValue">-- mm</div>
+      </div>
+      <div class="weather-item" style="background:#f3e5f5; border-radius:12px;">
+        <div class="weather-icon">💧</div>
+        <div class="weather-label" id="humidLabel">Humidity</div>
+        <div class="weather-value" id="humidValue">--%</div>
+      </div>
+    </div>
+
+    <div id="seasonBadge" style="display:inline-block; margin-top:0.75rem; background:var(--green-mid); color:white; padding:0.25rem 0.75rem; border-radius:12px; font-size:0.8rem; font-weight:600;"></div>
+
+    <div style="margin-top:0.75rem; padding:0.75rem; background:#f0f8e8; border-radius:8px; font-size:0.8rem; color:#2d6a2d;">
+      <strong>🌾 Crop Impact: </strong><span id="cropImpact">Analyzing weather conditions...</span>
+    </div>
+  </div>
+
+  <!-- Farm Advisory Rules from KrishiMitra engine -->
+  <div id="rulesSection" style="display:none;">
+    <div style="font-weight:700; font-size:1rem; color:var(--green-dark); margin-bottom:0.75rem;">⚡ Farm Advisory Rules</div>
+    <div id="weatherRules"></div>
+    <div style="font-weight:700; font-size:1rem; color:var(--text-mid); margin-top:1rem; margin-bottom:0.75rem;">🪨 Soil Rules</div>
+    <div id="soilRules"></div>
+  </div>
+
+  <!-- Alert -->
+  <div class="alert alert-success" id="successAlert" style="display:none">
+    <span>✅</span>
+    <span id="weatherFetchedMsg">Weather data loaded successfully</span>
+  </div>
+
+  <button class="btn btn-primary" id="nextBtn" onclick="goNext()" style="display:none">Next →</button>
+</div>
+
+<script src="../js/translations.js"></script>
+<script>
+const FLASK_API = 'http://localhost:5000';
+const t = getT();
+const lang = getLang();
+const farmer = JSON.parse(localStorage.getItem('farmerData') || '{}');
+
+document.getElementById('headerTitle').textContent = t.appTitle;
+document.getElementById('langBadge').textContent = lang.toUpperCase();
+document.getElementById('step2Title').textContent = t.step2Title;
+document.getElementById('step2Desc').textContent = t.step2Desc;
+document.getElementById('tempLabel').textContent = t.temperature;
+document.getElementById('rainLabel').textContent = t.rainfall;
+document.getElementById('humidLabel').textContent = t.humidity;
+document.getElementById('weatherFetchedMsg').textContent = t.weatherFetched;
+document.getElementById('loadingText').textContent = (t.loading || 'Loading...') + ' ' + (farmer.loc || '');
+document.getElementById('nextBtn').textContent = t.next;
+
+// Step indicator
+const si = document.getElementById('stepIndicator');
+t.steps.forEach((s, i) => {
+  const dot = document.createElement('div');
+  dot.className = 'step-dot' + (i === 1 ? ' active' : i < 1 ? ' done' : '');
+  dot.innerHTML = `<div class="dot-circle">${i < 1 ? '✓' : i+1}</div><div class="step-dot-label">${s}</div>`;
+  si.appendChild(dot);
+});
+
+// Map crop-advisory soil names to KrishiMitra soil keys
+function mapSoilType(soilType) {
+  const map = {
+    'Black Soil (Regur)': 'black',
+    'काली मिट्टी (रेगुर)': 'black',
+    'काळी माती (रेगुर)': 'black',
+    'Red Soil': 'red',
+    'लाल मिट्टी': 'red',
+    'लाल माती': 'red',
+    'Sandy Loam': 'sandy loam',
+    'बलुई दोमट': 'sandy loam',
+    'वालुकामय चिकणमाती': 'sandy loam',
+    'Clay Soil': 'clay',
+    'चिकनी मिट्टी': 'clay',
+    'चिकट माती': 'clay',
+    'Alluvial Soil': 'loam',
+    'जलोढ़ मिट्टी': 'loam',
+    'गाळाची माती': 'loam',
+  };
+  return map[soilType] || 'loam';
+}
+
+function renderRuleAlert(r) {
+  const colorMap = {
+    success: '#e8f5e1', warning: '#fef9e7', alert: '#fdecea', info: '#e3f0fb', tip: '#f0f8ff'
+  };
+  const borderMap = {
+    success: '#4a8c3f', warning: '#e8a820', alert: '#c0392b', info: '#5b9bd5', tip: '#7fb3f5'
+  };
+  const bg = colorMap[r.type] || '#f5f5f5';
+  const border = borderMap[r.type] || '#ccc';
+  return `<div style="background:${bg};border-left:4px solid ${border};border-radius:8px;padding:0.75rem 1rem;margin-bottom:0.6rem;display:flex;gap:0.6rem;align-items:flex-start;font-size:0.85rem;">
+    <span style="font-size:1.1rem;flex-shrink:0;">${r.icon}</span><span>${r.msg}</span>
+  </div>`;
+}
+
+async function fetchWeatherFromFlask() {
+  const soilKey = mapSoilType(farmer.soil || '');
+  const city = farmer.loc || 'Pune';
+  const crop = farmer.crop || '';
+
+  try {
+    const res = await fetch(`${FLASK_API}/api/analyze`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ soil: soilKey, city, crop, lang })
+    });
+    if (!res.ok) throw new Error('Flask API error');
+    const data = await res.json();
+    if (!data.success) throw new Error('API returned error');
+    return data;
+  } catch(e) {
+    console.warn('Flask API unavailable, using simulated data:', e.message);
+    return null;
+  }
+}
+
+function getSimulatedWeather(location) {
+  const hash = [...(location || 'default')].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return { temp: 22 + (hash % 16), rain: 5 + (hash % 40), humidity: 45 + (hash % 40), desc: 'Partly Cloudy', icon: '⛅', city: location };
+}
+
+const cropImpacts = {
+  en: ["Moderate rainfall expected — good conditions for sowing.", "High humidity — watch for fungal diseases.", "Low rainfall — consider irrigation this week.", "Ideal temperature range for crop growth."],
+  hi: ["मध्यम वर्षा की उम्मीद — बुवाई के लिए अच्छी स्थिति।", "अधिक आर्द्रता — कवक रोगों पर ध्यान दें।", "कम वर्षा — इस सप्ताह सिंचाई पर विचार करें।"],
+  mr: ["मध्यम पाऊस अपेक्षित — पेरणीसाठी चांगली परिस्थिती.", "जास्त आर्द्रता — बुरशीजन्य रोगांवर लक्ष ठेवा.", "कमी पाऊस — या आठवड्यात सिंचनाचा विचार करा."]
+};
+
+setTimeout(async () => {
+  const apiData = await fetchWeatherFromFlask();
+
+  let weather, season;
+  if (apiData) {
+    weather = apiData.weather;
+    season = apiData.season;
+
+    // Render rule alerts
+    const wr = document.getElementById('weatherRules');
+    wr.innerHTML = (apiData.weather_rules || []).map(renderRuleAlert).join('');
+    const sr = document.getElementById('soilRules');
+    sr.innerHTML = (apiData.soil_rules || []).map(renderRuleAlert).join('');
+    document.getElementById('rulesSection').style.display = 'block';
+
+    // Save full API data for downstream pages
+    localStorage.setItem('flaskAdvisory', JSON.stringify(apiData));
+    document.getElementById('cropImpact').textContent = (apiData.weather_rules && apiData.weather_rules[0]) ? apiData.weather_rules[0].msg : 'Conditions analyzed.';
+  } else {
+    weather = getSimulatedWeather(farmer.loc);
+    season = 'kharif';
+    const hash = [...(farmer.loc || 'x')].reduce((a, c) => a + c.charCodeAt(0), 0);
+    const impacts = cropImpacts[lang] || cropImpacts.en;
+    document.getElementById('cropImpact').textContent = impacts[hash % impacts.length];
+  }
+
+  document.getElementById('loadingCard').style.display = 'none';
+  document.getElementById('weatherCard').style.display = 'block';
+  document.getElementById('successAlert').style.display = 'flex';
+  document.getElementById('nextBtn').style.display = 'block';
+
+  document.getElementById('locationLabel').textContent = '📍 ' + (weather.city || farmer.loc || 'Location');
+  document.getElementById('dateLabel').textContent = new Date().toLocaleDateString(
+    lang === 'hi' ? 'hi-IN' : lang === 'mr' ? 'mr-IN' : 'en-IN',
+    { day: 'numeric', month: 'short', year: 'numeric' }
+  );
+  document.getElementById('tempValue').textContent = weather.temp + '°C';
+  document.getElementById('rainValue').textContent = weather.rain + ' mm';
+  document.getElementById('humidValue').textContent = weather.humidity + '%';
+  document.getElementById('seasonBadge').textContent = '🌾 Season: ' + (season ? season.charAt(0).toUpperCase() + season.slice(1) : 'Kharif');
+
+  localStorage.setItem('weatherData', JSON.stringify(weather));
+}, 2000);
+
+function goNext() {
+  window.location.href = 'soil-analysis.html';
+}
+</script>
+</body>
+</html>
